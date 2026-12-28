@@ -2,116 +2,137 @@
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/bataokun/mailguard-cloudflare-worker)
 
-Cloudflare Email Routing のキャッチオール宛てメールを振り分ける
-Cloudflare Worker。サービスごとにメールアドレスを割り当てて使う
-運用を想定している。
+[日本語](README.ja.md)
 
-1. `admin@` / `root@` のような予約名は SMTP 5xx で拒否する
-2. 危険な添付があるメール、大きすぎるメール、解析できないメールは、
-   AI 判定なしでスパム扱いにする
-3. 残ったメールを Workers AI の判定モデル（既定 Clef）で判定する
-4. スパムでなければ通常の転送先へ、スパムならスパム専用アドレスへ
-   転送する（シャドーモード中は通常の転送先へ）
+A Cloudflare Worker that sorts mail arriving at a Cloudflare Email
+Routing catch-all address. It assumes you assign a separate address
+to each service.
 
-## セットアップ
+1. Reserved local parts such as `admin@` and `root@` are rejected
+   with an SMTP 5xx error.
+2. Mail with dangerous attachments, oversize mail, and mail that
+   cannot be parsed are treated as spam without asking the AI.
+3. Everything else is judged by a Workers AI decision model
+   (Clef by default).
+4. Non-spam goes to your normal destination; spam goes to a
+   dedicated spam address (or to the normal destination while in
+   shadow mode).
 
-Cloudflare 上のドメインが必要。
+## Setup
 
-1. **Email Routing を有効化する。** ダッシュボード → ドメイン →
-   **Email** → **Email Routing**。**Destination addresses** に転送先
-   アドレスを追加し、検証メールから承認する。スパム専用アドレスを
-   使う場合はそちらも追加して承認する。
-2. **デプロイする。** 上のボタンを押すと、リポジトリが自分の
-   GitHub に複製され、`DESTINATION_ADDRESS`（必須・通常の転送先）と
-   `SPAM_DESTINATION_ADDRESS`（任意・スパム専用転送先）の入力を
-   求められる。`SPAM_DESTINATION_ADDRESS` を空欄にすると
-   シャドーモードになり、スパム判定でも通常の転送先へ届く。
-3. **キャッチオールを Worker に向ける。** **Email Routing** →
-   **Routing rules** → **Catch-all rule** を有効化し、Action を
-   **Send to a Worker**、Destination を `mailguard-cloudflare-worker`
-   にする。
+You need a domain on Cloudflare.
 
-導入時は、まずスパム専用アドレスを設定せずシャドーモードで数日回し、
-判定ヘッダの確率と実際のメールを見比べて閾値を確認してから、
-スパム専用アドレスを設定するのがおすすめ。
+1. **Enable Email Routing.** Dashboard → your domain → **Email** →
+   **Email Routing**. Add your destination address under
+   **Destination addresses** and approve it from the verification
+   email. If you use a dedicated spam address, add and approve
+   that one too.
+2. **Deploy.** Click the button above. The repository is copied to
+   your GitHub account, and you are asked for
+   `DESTINATION_ADDRESS` (required, your normal destination) and
+   `SPAM_DESTINATION_ADDRESS` (optional, the spam destination).
+   Leaving `SPAM_DESTINATION_ADDRESS` empty enables shadow mode:
+   mail judged spam still goes to the normal destination.
+3. **Point the catch-all at the Worker.** **Email Routing** →
+   **Routing rules** → enable the **Catch-all rule**, set the
+   action to **Send to a Worker**, and pick
+   `mailguard-cloudflare-worker` as the destination.
 
-## 変数
+Start in shadow mode for a few days: leave the spam address unset,
+compare the probabilities in the verdict headers against the actual
+mail, tune the thresholds, and only then set the spam address.
 
-必須は `DESTINATION_ADDRESS` だけ。他は任意で、未設定なら既定値で動く。
-変数はダッシュボードで設定し、再デプロイしても消えない。
+## Variables
 
-| 変数 | 内容 |
+Only `DESTINATION_ADDRESS` is required. The rest are optional and
+fall back to the defaults below. Variables are set in the dashboard
+and survive redeploys.
+
+| Variable | Description |
 | --- | --- |
-| `DESTINATION_ADDRESS`（必須） | 通常の転送先（検証済みアドレス） |
-| `SPAM_DESTINATION_ADDRESS` | スパム専用転送先（検証済みアドレス）。未設定の間はシャドーモード |
-| `SPAM_AI_THRESHOLD` | スパム判定の AI 確率の閾値。既定 `0.8` |
-| `PHISHING_AI_THRESHOLD` | フィッシング判定の AI 確率の閾値。既定 `0.65` |
-| `MAX_PARSE_BYTES` | 本文まで解析して判定するサイズ上限。既定 `1000000` |
-| `MAX_MESSAGE_BYTES` | 受信を許可するサイズ上限。既定 `5242880`（5MiB）。超過は 5xx で拒否 |
-| `OVERSIZE_ACTION` | 解析上限超〜許可上限のメールの扱い。`spam`（既定）/ `reject` / `allow` |
-| `DANGEROUS_ATTACHMENT_ACTION` | 危険な添付があるメールの扱い。`spam`（既定）/ `reject` / `allow` |
-| `AI_MODEL` | 判定モデル ID。既定 `@cf/cloudflare/clef` |
+| `DESTINATION_ADDRESS` (required) | Normal destination (verified address) |
+| `SPAM_DESTINATION_ADDRESS` | Spam destination (verified address). Unset means shadow mode |
+| `SPAM_AI_THRESHOLD` | AI spam probability threshold. Default `0.8` |
+| `PHISHING_AI_THRESHOLD` | AI phishing probability threshold. Default `0.65` |
+| `MAX_PARSE_BYTES` | Size limit for full parsing and judging. Default `1000000` |
+| `MAX_MESSAGE_BYTES` | Size limit for accepting mail. Default `5242880` (5 MiB). Larger mail is rejected with 5xx |
+| `OVERSIZE_ACTION` | Handling of mail between the parse limit and the accept limit. `spam` (default) / `reject` / `allow` |
+| `DANGEROUS_ATTACHMENT_ACTION` | Handling of mail with dangerous attachments. `spam` (default) / `reject` / `allow` |
+| `AI_MODEL` | Decision model ID. Default `@cf/cloudflare/clef` |
 
-## 判定の仕組み
+## How judging works
 
-AI には件名・送信元・本文抜粋・リンク先ドメイン・添付ファイル名に、
-認証結果（SPF / DKIM / DMARC）と Cloudflare のスパムスコアを添えて
-渡し、「スパムか」「フィッシングか」の確率を返す。注文確認・
-認証コード・心当たりのあるセキュリティ通知は、緊急な文面でも
-正規として扱うよう判定基準に明示してある。
+The AI receives the subject, sender, a body excerpt, link domains,
+and attachment filenames, along with the authentication results
+(SPF / DKIM / DMARC) and Cloudflare's spam score, and returns
+probabilities for "spam" and "phishing". The judging criteria state
+explicitly that order confirmations, verification codes, and
+security notices you expect are legitimate even when worded
+urgently.
 
-次のいずれかに当たるとスパム扱いになる。
+Mail is treated as spam when any of the following holds:
 
-- AI のスパム確率が閾値以上
-- AI のフィッシング確率が閾値以上
-- Cloudflare のスパムスコアが 4 以上
-- DMARC 失敗かつ AI 確率（スパム・フィッシングの高い方）0.5 以上
-- サイズが解析上限超〜許可上限の帯域（`OVERSIZE_ACTION` で変更可）
-- 危険な拡張子の添付がある（実行ファイル・スクリプト・圧縮ファイル・
-  マクロ付き Office・html/svg など。`DANGEROUS_ATTACHMENT_ACTION` で変更可）
-- MIME の解析に失敗した（中身を確認できないメールは素通ししない）
+- AI spam probability at or above the threshold
+- AI phishing probability at or above the threshold
+- Cloudflare spam score of 4 or higher
+- DMARC failure and AI probability (the higher of spam and
+  phishing) of 0.5 or higher
+- Size between the parse limit and the accept limit
+  (configurable via `OVERSIZE_ACTION`)
+- A dangerous attachment extension (executables, scripts,
+  archives, macro-enabled Office files, html/svg, and similar;
+  configurable via `DANGEROUS_ATTACHMENT_ACTION`)
+- MIME parsing failed (mail whose contents cannot be inspected
+  is not let through)
 
-サイズの扱いは帯域で切り替わる。解析上限以下のメールだけ本文と
-添付まで読んで判定し、許可上限を超えるメールは拒否する。これは
-Workers Free プランの CPU 制限（10ms/invocation）に収めるためで、
-パーサにも上限をかけている。Workers Logs を有効化してあるので、
-CPU 使用量を見て `MAX_PARSE_BYTES` を調整できる。ログに出るのは
-判定結果のサマリだけで、送信元・件名・本文は含まない。
+Size handling switches by band. Only mail at or below the parse
+limit is read in full (body and attachments); mail above the accept
+limit is rejected. This keeps the Worker inside the Workers Free
+plan CPU limit (10 ms per invocation), and the parser is capped as
+well. Workers Logs is enabled, so you can watch CPU usage and tune
+`MAX_PARSE_BYTES` from real data. Logs contain verdict summaries
+only, never sender, subject, or body.
 
-AI がエラー・無料枠切れ・タイムアウトのときは、メールを失わない
-よう未判定のまま通常の転送先へ転送する。無料枠は1日10,000 Neurons
-で、Clef の判定なら1日数百通分に相当する。スパム専用アドレスへの
-転送が失敗したときも、通常の転送先へ送り直す。
+If the AI errors, runs out of free quota, or times out, mail is
+forwarded to the normal destination unchecked rather than lost.
+The free quota is 10,000 Neurons per day, which covers a few
+hundred Clef judgements a day. If forwarding to the spam address
+fails, the mail is re-sent to the normal destination.
 
-転送時には判定ヘッダが付く。
+Forwarded mail carries verdict headers:
 
 - `X-Mailguard-Verdict` — `ham` / `spam` / `unchecked`
-- `X-Mailguard-AI-Spam` / `X-Mailguard-AI-Phishing` — AI の確率
-- `X-Mailguard-Cf-Score` — Cloudflare のスパムスコア
-- `X-Mailguard-Reasons` — スパム扱いになった理由
-- `X-Original-Recipient` — 元の宛先アドレス
+- `X-Mailguard-AI-Spam` / `X-Mailguard-AI-Phishing` — AI probabilities
+- `X-Mailguard-Cf-Score` — Cloudflare spam score
+- `X-Mailguard-Reasons` — why the mail was treated as spam
+- `X-Original-Recipient` — the original recipient address
 
-## 注意
+## Notes
 
-- 有効な名前付きルールはキャッチオールより優先される。`admin@` 等に
-  転送ルールが残っていると、その宛先はこの Worker を通らない。
-- `admin@` / `postmaster@` / `webmaster@` 系を拒否するので、メールでの
-  証明書・ドメイン所有確認は使えない。DNS レコードでの確認を使う。
-- 予約名の一覧は `src/index.js` の `RESERVED`。数字や区切り付きの
-  変形（`support-1@`、`info2026@` 等）も含めて拒否される。
-- Workers AI のモデルは廃止されることがある。判定が `unchecked`
-  ばかりになったら `AI_MODEL` で現行モデルに切り替える。
+- Enabled named rules take precedence over the catch-all. If a
+  forwarding rule for `admin@` or similar is left in place, that
+  address never reaches this Worker.
+- Because `admin@` / `postmaster@` / `webmaster@` style addresses
+  are rejected, email-based certificate and domain ownership
+  validation cannot be used. Use DNS record validation instead.
+- The reserved-name list is `RESERVED` in `src/index.js`. Variants
+  with numbers or separators (`support-1@`, `info2026@`, ...) are
+  rejected too.
+- Workers AI models are sometimes deprecated. If verdicts turn
+  into nothing but `unchecked`, switch `AI_MODEL` to a current
+  model.
 
-## 動作確認
+## Verifying
 
-外部のメールから送って確認する。
+Send mail from an external account and check:
 
-- `admin@ドメイン` → バウンスし、どちらの転送先にも届かない
-- サービス用アドレスへ通常のメール → 通常の転送先に届き、判定が `ham`
-- 同じアドレスへ露骨な営業・詐欺風メール → 判定が `spam`。
-  スパム専用アドレス設定済みならそちらへ、シャドーモード中なら
-  通常の転送先へ届く
+- `admin@your-domain` → bounces, reaches neither destination
+- Normal mail to a per-service address → arrives at the normal
+  destination with verdict `ham`
+- Obvious sales or scam mail to the same address → verdict
+  `spam`. It arrives at the spam address if one is set, or at the
+  normal destination in shadow mode
 
-## ライセンス
+## License
 
-MIT（`LICENSE` 参照）。
+MIT (see `LICENSE`).
