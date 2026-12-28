@@ -882,31 +882,32 @@ export default {
     const spamDestination = env?.SPAM_DESTINATION_ADDRESS;
     const divert = result.spam && Boolean(spamDestination);
 
-    // Only X- prefixed headers survive forwarding.
-    const headers = {
+    // Only X- prefixed headers survive forwarding, and forward()
+    // requires a Headers object rather than a plain object.
+    const headers = new Headers({
       "X-Mailguard-Verdict": result.verdict,
       "X-Mailguard-AI": result.ai,
       "X-Original-Recipient": String(message.to).replace(
         /[\u0000-\u001f\u007f]/g,
         "",
       ),
-    };
+    });
     if (result.aiSpam !== null) {
-      headers["X-Mailguard-AI-Spam"] = result.aiSpam.toFixed(4);
+      headers.set("X-Mailguard-AI-Spam", result.aiSpam.toFixed(4));
     }
     if (result.aiPhishing !== null) {
-      headers["X-Mailguard-AI-Phishing"] = result.aiPhishing.toFixed(4);
+      headers.set("X-Mailguard-AI-Phishing", result.aiPhishing.toFixed(4));
     }
     if (result.signals.cfScore !== null) {
-      headers["X-Mailguard-Cf-Score"] = String(result.signals.cfScore);
+      headers.set("X-Mailguard-Cf-Score", String(result.signals.cfScore));
     }
     if (result.reasons.length > 0) {
-      headers["X-Mailguard-Reasons"] = result.reasons.join(",");
+      headers.set("X-Mailguard-Reasons", result.reasons.join(","));
     }
     if (result.spam && !spamDestination) {
       // Shadow mode: judged spam, but no spam destination configured,
       // so the mail still lands in the normal inbox for observation.
-      headers["X-Mailguard-Shadow"] = "1";
+      headers.set("X-Mailguard-Shadow", "1");
     }
 
     const target = divert ? spamDestination : destination;

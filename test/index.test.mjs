@@ -133,6 +133,12 @@ function fakeMessage(
       this.rejectedWith = reason;
     },
     async forward(destination, headers) {
+      // Match the Worker runtime: forward() requires a Headers object.
+      if (!(headers instanceof Headers)) {
+        throw new TypeError(
+          "Failed to execute 'forward' on 'ForwardableEmailMessage': parameter 2 is not of type 'Headers'.",
+        );
+      }
       this.forwards.push({ destination, headers });
     },
   };
@@ -173,8 +179,8 @@ test("ham goes to the normal destination with verdict headers", async () => {
   await worker.email(message, { ...ENV, AI: ai });
   assert.equal(message.forwards.length, 1);
   assert.equal(message.forwards[0].destination, "me@example.net");
-  assert.equal(message.forwards[0].headers["X-Mailguard-Verdict"], "ham");
-  assert.equal(message.forwards[0].headers["X-Mailguard-AI-Spam"], "0.0500");
+  assert.equal(message.forwards[0].headers.get("X-Mailguard-Verdict"), "ham");
+  assert.equal(message.forwards[0].headers.get("X-Mailguard-AI-Spam"), "0.0500");
   // Default model and matching body model field.
   assert.equal(ai.calls[0].modelId, "@cf/cloudflare/clef");
   assert.equal(ai.calls[0].request.model, "clef");
@@ -185,8 +191,8 @@ test("AI spam verdict diverts to the spam destination", async () => {
   const message = fakeMessage("shop-x7k2@example.com");
   await worker.email(message, { ...ENV, AI: fakeAi(0.93, 0.1) });
   assert.equal(message.forwards[0].destination, "spam-box@example.net");
-  assert.equal(message.forwards[0].headers["X-Mailguard-Verdict"], "spam");
-  assert.match(message.forwards[0].headers["X-Mailguard-Reasons"], /ai-spam/);
+  assert.equal(message.forwards[0].headers.get("X-Mailguard-Verdict"), "spam");
+  assert.match(message.forwards[0].headers.get("X-Mailguard-Reasons"), /ai-spam/);
 });
 
 test("AI phishing verdict diverts even when spam score is low", async () => {
@@ -194,7 +200,7 @@ test("AI phishing verdict diverts even when spam score is low", async () => {
   await worker.email(message, { ...ENV, AI: fakeAi(0.2, 0.91) });
   assert.equal(message.forwards[0].destination, "spam-box@example.net");
   assert.match(
-    message.forwards[0].headers["X-Mailguard-Reasons"],
+    message.forwards[0].headers.get("X-Mailguard-Reasons"),
     /ai-phishing/,
   );
 });
@@ -216,8 +222,8 @@ test("without a spam destination, spam is shadow-forwarded normally", async () =
     AI: fakeAi(0.95, 0.1),
   });
   assert.equal(message.forwards[0].destination, "me@example.net");
-  assert.equal(message.forwards[0].headers["X-Mailguard-Verdict"], "spam");
-  assert.equal(message.forwards[0].headers["X-Mailguard-Shadow"], "1");
+  assert.equal(message.forwards[0].headers.get("X-Mailguard-Verdict"), "spam");
+  assert.equal(message.forwards[0].headers.get("X-Mailguard-Shadow"), "1");
 });
 
 test("AI failure falls back to normal delivery, unchecked", async () => {
@@ -230,10 +236,10 @@ test("AI failure falls back to normal delivery, unchecked", async () => {
   await worker.email(message, { ...ENV, AI: ai });
   assert.equal(message.forwards[0].destination, "me@example.net");
   assert.equal(
-    message.forwards[0].headers["X-Mailguard-Verdict"],
+    message.forwards[0].headers.get("X-Mailguard-Verdict"),
     "unchecked",
   );
-  assert.equal(message.forwards[0].headers["X-Mailguard-AI"], "error");
+  assert.equal(message.forwards[0].headers.get("X-Mailguard-AI"), "error");
 });
 
 test("missing AI binding still forwards", async () => {
@@ -241,7 +247,7 @@ test("missing AI binding still forwards", async () => {
   await worker.email(message, { ...ENV });
   assert.equal(message.forwards[0].destination, "me@example.net");
   assert.equal(
-    message.forwards[0].headers["X-Mailguard-AI"],
+    message.forwards[0].headers.get("X-Mailguard-AI"),
     "unavailable",
   );
 });
@@ -253,9 +259,9 @@ test("Cloudflare spam score 4+ diverts without calling the AI", async () => {
   });
   await worker.email(message, { ...ENV, AI: ai });
   assert.equal(message.forwards[0].destination, "spam-box@example.net");
-  assert.match(message.forwards[0].headers["X-Mailguard-Reasons"], /cf-score/);
-  assert.equal(message.forwards[0].headers["X-Mailguard-AI"], "skipped");
-  assert.equal(message.forwards[0].headers["X-Mailguard-AI-Spam"], undefined);
+  assert.match(message.forwards[0].headers.get("X-Mailguard-Reasons"), /cf-score/);
+  assert.equal(message.forwards[0].headers.get("X-Mailguard-AI"), "skipped");
+  assert.equal(message.forwards[0].headers.get("X-Mailguard-AI-Spam"), null);
   assert.equal(ai.calls.length, 0);
 });
 
@@ -372,12 +378,12 @@ test("phishing threshold defaults to 0.65 while spam stays at 0.8", async () => 
   const phishy = fakeMessage("bank-x7k2@example.com");
   await worker.email(phishy, { ...ENV, AI: fakeAi(0.1, 0.7) });
   assert.equal(phishy.forwards[0].destination, "spam-box@example.net");
-  assert.match(phishy.forwards[0].headers["X-Mailguard-Reasons"], /ai-phishing/);
+  assert.match(phishy.forwards[0].headers.get("X-Mailguard-Reasons"), /ai-phishing/);
 
   const spammy = fakeMessage("shop-x7k2@example.com");
   await worker.email(spammy, { ...ENV, AI: fakeAi(0.7, 0.1) });
   assert.equal(spammy.forwards[0].destination, "me@example.net");
-  assert.equal(spammy.forwards[0].headers["X-Mailguard-Verdict"], "ham");
+  assert.equal(spammy.forwards[0].headers.get("X-Mailguard-Verdict"), "ham");
 });
 
 test("PHISHING_AI_THRESHOLD overrides the phishing default", async () => {
@@ -407,7 +413,7 @@ test("out-of-range numeric character references do not throw", async () => {
   await worker.email(message, { ...ENV, AI: ai });
   assert.equal(message.rejectedWith, null);
   assert.equal(message.forwards[0].destination, "me@example.net");
-  assert.equal(message.forwards[0].headers["X-Mailguard-Verdict"], "ham");
+  assert.equal(message.forwards[0].headers.get("X-Mailguard-Verdict"), "ham");
   // The parsed body reached the AI (the headers-only retry path cannot
   // produce this excerpt): &#65; decoded to "A", invalid ones to space.
   assert.equal(ai.calls[0].request.state.body_excerpt, "A hello");
@@ -431,8 +437,8 @@ test("mail exceeding the parser part limit fails closed to spam", async () => {
   });
   await worker.email(message, { ...ENV, AI: ai });
   assert.equal(message.forwards[0].destination, "spam-box@example.net");
-  assert.match(message.forwards[0].headers["X-Mailguard-Reasons"], /parse-failed/);
-  assert.match(message.forwards[0].headers["X-Mailguard-Reasons"], /cf-score/);
+  assert.match(message.forwards[0].headers.get("X-Mailguard-Reasons"), /parse-failed/);
+  assert.match(message.forwards[0].headers.get("X-Mailguard-Reasons"), /cf-score/);
   assert.equal(ai.calls.length, 0);
 });
 
@@ -445,7 +451,7 @@ test("parser-limit mail with a dangerous attachment never reaches the inbox", as
   });
   await worker.email(message, { ...ENV, AI: ai });
   assert.equal(message.forwards[0].destination, "spam-box@example.net");
-  assert.match(message.forwards[0].headers["X-Mailguard-Reasons"], /parse-failed/);
+  assert.match(message.forwards[0].headers.get("X-Mailguard-Reasons"), /parse-failed/);
   assert.equal(ai.calls.length, 0);
 });
 
@@ -488,10 +494,10 @@ test("oversize mail is spam by default without calling the AI", async () => {
   });
   await worker.email(message, { ...ENV, AI: ai });
   assert.equal(message.forwards[0].destination, "spam-box@example.net");
-  assert.equal(message.forwards[0].headers["X-Mailguard-Verdict"], "spam");
-  assert.match(message.forwards[0].headers["X-Mailguard-Reasons"], /oversize/);
-  assert.equal(message.forwards[0].headers["X-Mailguard-Cf-Score"], "1");
-  assert.equal(message.forwards[0].headers["X-Mailguard-AI"], "skipped");
+  assert.equal(message.forwards[0].headers.get("X-Mailguard-Verdict"), "spam");
+  assert.match(message.forwards[0].headers.get("X-Mailguard-Reasons"), /oversize/);
+  assert.equal(message.forwards[0].headers.get("X-Mailguard-Cf-Score"), "1");
+  assert.equal(message.forwards[0].headers.get("X-Mailguard-AI"), "skipped");
   assert.equal(ai.calls.length, 0);
 });
 
@@ -501,7 +507,7 @@ test("mail exactly at the parse limit is still judged normally", async () => {
   });
   await worker.email(message, { ...ENV, AI: fakeAi(0.05, 0.01) });
   assert.equal(message.forwards[0].destination, "me@example.net");
-  assert.equal(message.forwards[0].headers["X-Mailguard-Verdict"], "ham");
+  assert.equal(message.forwards[0].headers.get("X-Mailguard-Verdict"), "ham");
 });
 
 test("OVERSIZE_ACTION=allow falls back to headers-only judging", async () => {
@@ -509,7 +515,7 @@ test("OVERSIZE_ACTION=allow falls back to headers-only judging", async () => {
   const message = fakeMessage("shop-x7k2@example.com", { rawSize: 2_000_000 });
   await worker.email(message, { ...ENV, AI: ai, OVERSIZE_ACTION: "allow" });
   assert.equal(message.forwards[0].destination, "me@example.net");
-  assert.equal(message.forwards[0].headers["X-Mailguard-Verdict"], "ham");
+  assert.equal(message.forwards[0].headers.get("X-Mailguard-Verdict"), "ham");
   assert.equal(ai.calls.length, 1);
 });
 
@@ -613,11 +619,11 @@ test("dangerous attachments are spam by default without calling the AI", async (
   });
   await worker.email(message, { ...ENV, AI: ai });
   assert.equal(message.forwards[0].destination, "spam-box@example.net");
-  const reasons = message.forwards[0].headers["X-Mailguard-Reasons"];
+  const reasons = message.forwards[0].headers.get("X-Mailguard-Reasons");
   assert.match(reasons, /dangerous-attachment/);
   assert.match(reasons, /cf-score/);
-  assert.equal(message.forwards[0].headers["X-Mailguard-AI"], "skipped");
-  assert.equal(message.forwards[0].headers["X-Mailguard-AI-Phishing"], undefined);
+  assert.equal(message.forwards[0].headers.get("X-Mailguard-AI"), "skipped");
+  assert.equal(message.forwards[0].headers.get("X-Mailguard-AI-Phishing"), null);
   assert.equal(ai.calls.length, 0);
 });
 
@@ -629,11 +635,11 @@ test("archive attachments are treated as dangerous", async () => {
   await worker.email(message, { ...ENV, AI: ai });
   assert.equal(message.forwards[0].destination, "spam-box@example.net");
   assert.equal(
-    message.forwards[0].headers["X-Mailguard-Reasons"],
+    message.forwards[0].headers.get("X-Mailguard-Reasons"),
     "dangerous-attachment",
   );
-  assert.equal(message.forwards[0].headers["X-Mailguard-AI"], "skipped");
-  assert.equal(message.forwards[0].headers["X-Mailguard-AI-Spam"], undefined);
+  assert.equal(message.forwards[0].headers.get("X-Mailguard-AI"), "skipped");
+  assert.equal(message.forwards[0].headers.get("X-Mailguard-AI-Spam"), null);
   assert.equal(ai.calls.length, 0);
 });
 
@@ -780,7 +786,7 @@ test("mail exactly at MAX_MESSAGE_BYTES is oversize, not rejected", async () => 
   await worker.email(message, { ...ENV, AI: fakeAi(0.01, 0.01) });
   assert.equal(message.rejectedWith, null);
   assert.equal(message.forwards[0].destination, "spam-box@example.net");
-  assert.match(message.forwards[0].headers["X-Mailguard-Reasons"], /oversize/);
+  assert.match(message.forwards[0].headers.get("X-Mailguard-Reasons"), /oversize/);
 });
 
 test("action values are case- and whitespace-insensitive", async () => {
@@ -825,7 +831,7 @@ test("custom MAX_PARSE_BYTES applies end to end", async () => {
     MAX_PARSE_BYTES: "10",
   });
   assert.equal(message.forwards[0].destination, "spam-box@example.net");
-  assert.match(message.forwards[0].headers["X-Mailguard-Reasons"], /oversize/);
+  assert.match(message.forwards[0].headers.get("X-Mailguard-Reasons"), /oversize/);
 });
 
 function relatedRaw(filename, disposition) {
@@ -859,7 +865,7 @@ test("related part relabelled as image cannot smuggle an exe", async () => {
   await worker.email(message, { ...ENV, AI: fakeAi(0.01, 0.01) });
   assert.equal(message.forwards[0].destination, "spam-box@example.net");
   assert.match(
-    message.forwards[0].headers["X-Mailguard-Reasons"],
+    message.forwards[0].headers.get("X-Mailguard-Reasons"),
     /dangerous-attachment/,
   );
 });
@@ -870,7 +876,7 @@ test("genuine inline image in multipart/related is not dangerous", async () => {
   message.rawSize = message.raw.length;
   await worker.email(message, { ...ENV, AI: fakeAi(0.01, 0.01) });
   assert.equal(message.forwards[0].destination, "me@example.net");
-  assert.equal(message.forwards[0].headers["X-Mailguard-Verdict"], "ham");
+  assert.equal(message.forwards[0].headers.get("X-Mailguard-Verdict"), "ham");
 });
 
 test("too-deep nested forwarding mail is treated as dangerous", async () => {
@@ -918,7 +924,7 @@ test("too-deep nested forwarding mail is treated as dangerous", async () => {
   await worker.email(message, { ...ENV, AI: fakeAi(0.01, 0.01) });
   assert.equal(message.forwards[0].destination, "spam-box@example.net");
   assert.match(
-    message.forwards[0].headers["X-Mailguard-Reasons"],
+    message.forwards[0].headers.get("X-Mailguard-Reasons"),
     /dangerous-attachment/,
   );
 });
@@ -1023,8 +1029,8 @@ test("flooded cf scores cannot crowd out the real score on fallback paths", asyn
     OVERSIZE_ACTION: "allow",
   });
   assert.equal(message.forwards[0].destination, "spam-box@example.net");
-  assert.equal(message.forwards[0].headers["X-Mailguard-Cf-Score"], "5");
-  assert.match(message.forwards[0].headers["X-Mailguard-Reasons"], /cf-score/);
+  assert.equal(message.forwards[0].headers.get("X-Mailguard-Cf-Score"), "5");
+  assert.match(message.forwards[0].headers.get("X-Mailguard-Reasons"), /cf-score/);
 });
 
 test("missing rawSize is treated as too large", async () => {
@@ -1127,7 +1133,7 @@ test("X-Original-Recipient strips control characters", async () => {
   message.to = "shop\r\n-x7k2@example.com";
   await worker.email(message, { ...ENV });
   assert.equal(
-    message.forwards[0].headers["X-Original-Recipient"],
+    message.forwards[0].headers.get("X-Original-Recipient"),
     "shop-x7k2@example.com",
   );
 });
