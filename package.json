@@ -1,6 +1,6 @@
 {
   "name": "mailguard-cloudflare-worker",
-  "description": "A Cloudflare Worker for Cloudflare Email Routing catch-all: rejects reserved local parts (admin@, root@, ...), treats dangerous attachments and oversize mail as spam, and diverts spam to a dedicated address using a Workers AI decision model (Clef).",
+  "description": "A Cloudflare Worker for Cloudflare Email Routing catch-all: rejects reserved local parts (admin@, root@, ...), filters mail by size, attachments and a Workers AI decision model (Clef), and diverts spam to a dedicated address.",
   "private": true,
   "license": "MIT",
   "repository": {
@@ -21,13 +21,13 @@
   "cloudflare": {
     "bindings": {
       "DESTINATION_ADDRESS": {
-        "description": "必須。通常の転送先。Email Routing の Destination addresses で検証済みのアドレス。"
+        "description": "Required. Your normal destination address (a verified Email Routing destination address)."
       },
       "SPAM_DESTINATION_ADDRESS": {
-        "description": "任意。スパム専用転送先（検証済みアドレス）。空欄の間はシャドーモードになり、スパム判定でも通常の転送先へ届く。"
+        "description": "Optional. Spam destination address (a verified Email Routing destination address). Not requested during deployment; add it later under Settings > Variables and Secrets to leave shadow mode (while unset, spam goes to the normal destination)."
       },
       "AI": {
-        "description": "スパム判定に使う Workers AI バインディング（Clef 判定モデル）。"
+        "description": "Workers AI binding used for spam judgement (Clef decision model)."
       }
     }
   }

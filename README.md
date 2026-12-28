@@ -10,9 +10,13 @@ to each service.
 
 1. Reserved local parts such as `admin@` and `root@` are rejected
    with an SMTP 5xx error.
-2. Mail with dangerous attachments, oversize mail, and mail that
-   cannot be parsed are treated as spam without asking the AI.
-3. Everything else is judged by a Workers AI decision model
+2. Mail with dangerous attachments, unparseable mail, and mail with
+   a Cloudflare spam score of 4 or higher is treated as spam without
+   asking the AI. Mail larger than the parse limit and up to the
+   accept limit is treated as spam too, and mail above the accept
+   limit is rejected. (The dangerous-attachment and oversize actions
+   are configurable.)
+3. All remaining mail is judged by a Workers AI decision model
    (Clef by default).
 4. Non-spam goes to your normal destination; spam goes to a
    dedicated spam address (or to the normal destination while in
@@ -20,91 +24,130 @@ to each service.
 
 ## Setup
 
-You need a domain on Cloudflare.
+You need a Cloudflare account with a domain on Cloudflare and a
+GitHub account (the Deploy button copies this repository to your
+GitHub account). The Workers Free plan is sufficient.
 
-1. **Enable Email Routing.** Dashboard → your domain → **Email** →
-   **Email Routing**. Add your destination address under
-   **Destination addresses** and approve it from the verification
-   email. If you use a dedicated spam address, add and approve
-   that one too.
+1. **Enable Email Routing.** In the Cloudflare dashboard, go to
+   **Compute** > **Email Service** > **Email Routing**
+   ([direct link](https://dash.cloudflare.com/?to=/:account/email-service/routing)).
+   Add your destination address under **Destination addresses** and
+   approve it from the verification email. If you plan to use a
+   dedicated spam address, add and approve that one too.
 2. **Deploy.** Click the button above. The repository is copied to
    your GitHub account, and you are asked for
-   `DESTINATION_ADDRESS` (required, your normal destination) and
-   `SPAM_DESTINATION_ADDRESS` (optional, the spam destination).
-   Leaving `SPAM_DESTINATION_ADDRESS` empty enables shadow mode:
-   mail judged spam still goes to the normal destination.
-3. **Point the catch-all at the Worker.** **Email Routing** →
-   **Routing rules** → enable the **Catch-all rule**, set the
-   action to **Send to a Worker**, and pick
-   `mailguard-cloudflare-worker` as the destination.
+   `DESTINATION_ADDRESS` (your normal destination). The spam address
+   is not requested, so the Worker starts in shadow mode; add
+   `SPAM_DESTINATION_ADDRESS` later in the dashboard (see
+   [Variables](#variables)).
+3. **Point the catch-all at the Worker.** Go to **Compute** >
+   **Email Service** > **Email Routing** > **Routing Rules**.
+   Enable the **Catch-all rule**, set the action to
+   **Send to a Worker**, and pick the deployed Worker (named
+   `mailguard-cloudflare-worker` by default) as the destination.
 
-Start in shadow mode for a few days: leave the spam address unset,
-compare the probabilities in the verdict headers against the actual
-mail, tune the thresholds, and only then set the spam address.
+The Worker starts in shadow mode until `SPAM_DESTINATION_ADDRESS` is
+set. Run it that way for a few days: compare the AI probabilities in
+the verdict headers (`X-Mailguard-AI-Spam` and
+`X-Mailguard-AI-Phishing`) against the actual mail, and tune
+`SPAM_AI_THRESHOLD` and `PHISHING_AI_THRESHOLD` if needed. Once you
+are satisfied, add `SPAM_DESTINATION_ADDRESS` under **Settings** >
+**Variables and Secrets** in the Worker's dashboard to start
+diverting spam.
+
+### Deploying from the command line
+
+The button is not required. With Node.js and a Cloudflare login
+(`npx wrangler login`), run from the repository root:
+
+```sh
+npm install
+npm test
+npx wrangler deploy
+```
+
+Then set the variables under **Settings** > **Variables and Secrets**
+in the Worker's dashboard as described above.
 
 ## Variables
 
 Only `DESTINATION_ADDRESS` is required. The rest are optional and
-fall back to the defaults below. Variables are set in the dashboard
-and survive redeploys.
+fall back to the defaults below. `DESTINATION_ADDRESS` is requested
+during deployment via the button; all variables can be added or
+changed later under **Settings** > **Variables and Secrets** in the
+Worker's dashboard, and values set there survive redeploys.
 
 | Variable | Description |
 | --- | --- |
-| `DESTINATION_ADDRESS` (required) | Normal destination (verified address) |
-| `SPAM_DESTINATION_ADDRESS` | Spam destination (verified address). Unset means shadow mode |
+| `DESTINATION_ADDRESS` (required) | Normal destination (a verified Email Routing destination address) |
+| `SPAM_DESTINATION_ADDRESS` | Spam destination (a verified address). Unset means shadow mode: spam is delivered to the normal destination |
 | `SPAM_AI_THRESHOLD` | AI spam probability threshold. Default `0.8` |
 | `PHISHING_AI_THRESHOLD` | AI phishing probability threshold. Default `0.65` |
-| `MAX_PARSE_BYTES` | Size limit for full parsing and judging. Default `1000000` |
-| `MAX_MESSAGE_BYTES` | Size limit for accepting mail. Default `5242880` (5 MiB). Larger mail is rejected with 5xx |
-| `OVERSIZE_ACTION` | Handling of mail between the parse limit and the accept limit. `spam` (default) / `reject` / `allow` |
-| `DANGEROUS_ATTACHMENT_ACTION` | Handling of mail with dangerous attachments. `spam` (default) / `reject` / `allow` |
+| `MAX_PARSE_BYTES` | Size limit for full parsing and judging. Default `1000000`; capped at `MAX_MESSAGE_BYTES` |
+| `MAX_MESSAGE_BYTES` | Size limit for accepting mail. Default `5242880` (5 MiB). Larger mail is rejected with 5xx; values above Cloudflare's 25 MiB inbound limit are capped at 25 MiB |
+| `OVERSIZE_ACTION` | Handling of mail above `MAX_PARSE_BYTES` and at or below `MAX_MESSAGE_BYTES`. `spam` (default): treat as spam without parsing; `reject`: reject with 5xx; `allow`: skip MIME parsing and judge from headers only (body and attachments are not inspected) |
+| `DANGEROUS_ATTACHMENT_ACTION` | Handling of mail with dangerous attachments. `spam` (default): treat as spam without asking the AI; `reject`: reject with 5xx; `allow`: disable the check |
 | `AI_MODEL` | Decision model ID. Default `@cf/cloudflare/clef` |
 
 ## How judging works
 
-The AI receives the subject, sender, a body excerpt, link domains,
-and attachment filenames, along with the authentication results
+The AI receives the recipient alias (the part before `@`), sender,
+Reply-To, subject, a body excerpt, link domains, and attachment
+filenames and MIME types, along with the authentication results
 (SPF / DKIM / DMARC) and Cloudflare's spam score, and returns
-probabilities for "spam" and "phishing". The judging criteria state
-explicitly that order confirmations, verification codes, and
-security notices you expect are legitimate even when worded
-urgently.
+probabilities for "spam" and "phishing". The spam criteria state
+explicitly that legitimate mail the recipient expects (order and
+shipping notices, receipts, account and security alerts,
+verification codes, and the like) is not spam, and that urgency
+alone does not make mail spam.
 
 Mail is treated as spam when any of the following holds:
 
 - AI spam probability at or above the threshold
 - AI phishing probability at or above the threshold
-- Cloudflare spam score of 4 or higher
+- Cloudflare spam score of 4 or higher (settled without asking the
+  AI)
 - DMARC failure and AI probability (the higher of spam and
   phishing) of 0.5 or higher
-- Size between the parse limit and the accept limit
-  (configurable via `OVERSIZE_ACTION`)
-- A dangerous attachment extension (executables, scripts,
-  archives, macro-enabled Office files, html/svg, and similar;
-  configurable via `DANGEROUS_ATTACHMENT_ACTION`)
-- MIME parsing failed (mail whose contents cannot be inspected
-  is not let through)
+- Size above `MAX_PARSE_BYTES` and at or below `MAX_MESSAGE_BYTES`
+  with the default `OVERSIZE_ACTION=spam`
+- A dangerous attachment extension (executables, scripts, archives,
+  legacy or macro-enabled Office files, html/svg, and similar) with
+  the default `DANGEROUS_ATTACHMENT_ACTION=spam`
+- MIME parsing failed (mail whose contents cannot be inspected is
+  not let through)
 
-Size handling switches by band. Only mail at or below the parse
-limit is read in full (body and attachments); mail above the accept
-limit is rejected. This keeps the Worker inside the Workers Free
-plan CPU limit (10 ms per invocation), and the parser is capped as
-well. Workers Logs is enabled, so you can watch CPU usage and tune
-`MAX_PARSE_BYTES` from real data. Logs contain verdict summaries
-only, never sender, subject, or body.
+Attachments are checked by filename extension. Related inline images
+(HTML logos and the like) are exempt when the part has a recognized
+image MIME type, an inline (or absent) disposition, and a safe image
+extension. Archive contents are never opened.
 
-If the AI errors, runs out of free quota, or times out, mail is
-forwarded to the normal destination unchecked rather than lost.
-The free quota is 10,000 Neurons per day, which covers a few
-hundred Clef judgements a day. If forwarding to the spam address
+Size handling switches by band. Only mail at or below
+`MAX_PARSE_BYTES` is read in full (body and attachments); mail above
+`MAX_MESSAGE_BYTES` is rejected. This helps keep the Worker within
+the Workers Free plan CPU limit (10 ms per invocation), and the
+parser has its own limits as well. Workers Logs is enabled, so you
+can watch CPU usage and tune `MAX_PARSE_BYTES` from real data. Logs
+contain verdict summaries only, never sender, recipient, subject,
+body, or attachment names.
+
+If the AI errors, is unavailable, runs out of free quota, or times
+out, mail is forwarded to the normal destination unchecked rather
+than lost. The free quota is 10,000 Neurons per day, enough for a
+few hundred Clef judgements. If forwarding to the spam address
 fails, the mail is re-sent to the normal destination.
 
-Forwarded mail carries verdict headers:
+Forwarded mail carries these headers (each AI probability header is
+present only when the AI returned that probability, so they are
+absent when it was skipped or failed):
 
 - `X-Mailguard-Verdict` — `ham` / `spam` / `unchecked`
+- `X-Mailguard-AI` — `ok` / `error` / `unavailable` / `skipped`
 - `X-Mailguard-AI-Spam` / `X-Mailguard-AI-Phishing` — AI probabilities
-- `X-Mailguard-Cf-Score` — Cloudflare spam score
-- `X-Mailguard-Reasons` — why the mail was treated as spam
+- `X-Mailguard-Cf-Score` — Cloudflare spam score (when available)
+- `X-Mailguard-Reasons` — why the mail was treated as spam (spam only)
+- `X-Mailguard-Shadow` — `1` when a spam verdict is delivered to the
+  normal destination because no spam address is set
 - `X-Original-Recipient` — the original recipient address
 
 ## Notes
@@ -112,9 +155,10 @@ Forwarded mail carries verdict headers:
 - Enabled named rules take precedence over the catch-all. If a
   forwarding rule for `admin@` or similar is left in place, that
   address never reaches this Worker.
-- Because `admin@` / `postmaster@` / `webmaster@` style addresses
+- Because addresses such as `admin@`, `postmaster@`, and `webmaster@`
   are rejected, email-based certificate and domain ownership
-  validation cannot be used. Use DNS record validation instead.
+  validation sent to them will not work. Use DNS record validation
+  instead.
 - The reserved-name list is `RESERVED` in `src/index.js`. Variants
   with numbers or separators (`support-1@`, `info2026@`, ...) are
   rejected too.
@@ -132,6 +176,10 @@ Send mail from an external account and check:
 - Obvious sales or scam mail to the same address → verdict
   `spam`. It arrives at the spam address if one is set, or at the
   normal destination in shadow mode
+- Mail with a dangerous attachment (for example `.exe` or `.zip`)
+  → verdict `spam` with reason `dangerous-attachment`, unless its
+  action is changed
+- Mail above `MAX_MESSAGE_BYTES` → bounces (5xx)
 
 ## License
 
