@@ -23,10 +23,6 @@ Cloudflare 上のドメインが必要。
    `SPAM_DESTINATION_ADDRESS`（任意・スパム専用転送先）の入力を
    求められる。`SPAM_DESTINATION_ADDRESS` を空欄にすると
    シャドーモードになり、スパム判定でも通常の転送先へ届く。
-   既存のリポジトリからデプロイする場合は、**Workers & Pages** →
-   **Create application** → **GitHub** でリポジトリを選んで
-   **Save and Deploy**。この場合、変数はデプロイ後に **Settings** →
-   **Variables and Secrets** で設定する。
 3. **キャッチオールを Worker に向ける。** **Email Routing** →
    **Routing rules** → **Catch-all rule** を有効化し、Action を
    **Send to a Worker**、Destination を `mailguard-cloudflare-worker`
