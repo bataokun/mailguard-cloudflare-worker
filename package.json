@@ -1,6 +1,6 @@
 {
   "name": "mailguard-cloudflare-worker",
-  "description": "A Cloudflare Worker for Cloudflare Email Routing catch-all: rejects reserved local parts (admin@, root@, ...) and diverts spam to a dedicated address using a Workers AI decision model (Clef).",
+  "description": "A Cloudflare Worker for Cloudflare Email Routing catch-all: rejects reserved local parts (admin@, root@, ...), treats dangerous attachments and oversize mail as spam, and diverts spam to a dedicated address using a Workers AI decision model (Clef).",
   "private": true,
   "license": "MIT",
   "repository": {
