@@ -8,10 +8,21 @@
   "ai": {
     "binding": "AI"
   },
+  // Workers Logs: watch per-invocation CPU / EXCEEDED_CPU on the Free
+  // plan (10 ms/invocation) and tune MAX_PARSE_BYTES from real data.
+  // The worker logs verdict summaries only (no sender/subject/body).
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1
+    }
+  },
   // Keep dashboard-set variables (DESTINATION_ADDRESS,
-  // SPAM_DESTINATION_ADDRESS, SPAM_AI_THRESHOLD, AI_MODEL) across
-  // deploys. Without this, wrangler deploy deletes variables not in
-  // this file.
+  // SPAM_DESTINATION_ADDRESS, SPAM_AI_THRESHOLD, PHISHING_AI_THRESHOLD,
+  // MAX_PARSE_BYTES, MAX_MESSAGE_BYTES, OVERSIZE_ACTION,
+  // DANGEROUS_ATTACHMENT_ACTION, AI_MODEL) across deploys. Without
+  // this, wrangler deploy deletes variables not in this file.
   "keep_vars": true
   // No "addresses" field: the alias domain is not written in this
   // config. Set the catch-all action to this Worker in the dashboard

@@ -2,3 +2,12 @@
 # どちらも Email Routing の Destination addresses で検証済みのアドレス。
 DESTINATION_ADDRESS=
 SPAM_DESTINATION_ADDRESS=
+
+# 任意のチューニング変数（未設定時は下記の既定値で動作します）。
+# SPAM_AI_THRESHOLD=0.8
+# PHISHING_AI_THRESHOLD=0.65
+# MAX_PARSE_BYTES=1000000
+# MAX_MESSAGE_BYTES=5242880
+# OVERSIZE_ACTION=spam
+# DANGEROUS_ATTACHMENT_ACTION=spam
+# AI_MODEL=@cf/cloudflare/clef
