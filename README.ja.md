@@ -1,7 +1,5 @@
 # mailguard-cloudflare-worker
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/bataokun/mailguard-cloudflare-worker)
-
 [English](README.md)
 
 Cloudflare Email Routing のキャッチオール宛てメールを振り分ける
@@ -9,10 +7,12 @@ Cloudflare Worker。サービスごとにメールアドレスを割り当てて
 運用を想定している。
 
 1. `admin@` / `root@` のような予約名は SMTP 5xx で拒否する
-2. 危険な添付があるメール、解析できないメール、Cloudflare のスパム
-   スコアが 4 以上のメールは、AI 判定なしでスパム扱いにする。
-   解析上限を超え許可上限以下のメールもスパム扱い、許可上限を超える
-   メールは拒否する（添付とサイズ超過の扱いは変数で変更できる）
+2. 危険な添付（`.zip` などの圧縮ファイルを含む）があるメール、
+   解析できないメール、Cloudflare のスパムスコアが 4 以上のメールは、
+   AI 判定なしでスパム扱いにする。解析上限を超え許可上限以下の
+   メールもスパム扱い、許可上限（既定 5MiB）を超えるメールは正当な
+   メールであっても拒否する（危険な添付とサイズ超過の扱いは変数で
+   変更できる）
 3. 残ったメールを Workers AI の判定モデル（既定 Clef）で判定する
 4. スパムでなければ通常の転送先へ、スパムならスパム専用アドレスへ
    転送する（シャドーモード中は通常の転送先へ）
@@ -28,11 +28,15 @@ Workers Free プランで動く。
    （[直接開く](https://dash.cloudflare.com/?to=/:account/email-service/routing)）。
    **Destination addresses** に転送先アドレスを追加し、検証メールから
    承認する。スパム専用アドレスを使う場合も追加して承認する。
-2. **デプロイする。** 上のボタンを押すと、リポジトリが自分の GitHub に
-   複製され、`DESTINATION_ADDRESS`（通常の転送先）の入力を求められる。
-   スパム専用アドレスはデプロイ時には聞かれないため、最初はシャドー
-   モードで動く。`SPAM_DESTINATION_ADDRESS` は後からダッシュボードで
-   追加する（[変数](#変数) 参照）。
+2. **デプロイする。** 下のボタンを押す。
+
+   [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/bataokun/mailguard-cloudflare-worker)
+
+   リポジトリが自分の GitHub に複製され、`DESTINATION_ADDRESS`
+   （通常の転送先）の入力を求められる。スパム専用アドレスはデプロイ時
+   には聞かれないため、最初はシャドーモードで動く。
+   `SPAM_DESTINATION_ADDRESS` は後からダッシュボードで追加する
+   （[変数](#変数) 参照）。
 3. **キャッチオールを Worker に向ける。** **Compute** > **Email Service**
    > **Email Routing** > **Routing Rules** で **Catch-all rule** を
    有効にし、Action を **Send to a Worker**、Destination にデプロイした
@@ -41,37 +45,27 @@ Workers Free プランで動く。
 `SPAM_DESTINATION_ADDRESS` を設定するまではシャドーモードになる。数日
 そのまま動かし、転送されるメールの判定ヘッダ（`X-Mailguard-AI-Spam` と
 `X-Mailguard-AI-Phishing`）の確率と実際のメールを見比べ、必要なら
-`SPAM_AI_THRESHOLD` / `PHISHING_AI_THRESHOLD` を調整する。問題なければ
-Worker のダッシュボードの **Settings** > **Variables and Secrets** で
-`SPAM_DESTINATION_ADDRESS` を追加すると、スパムの振り分けが始まる。
-
-### コマンドラインからデプロイする
-
-ボタンを使わなくてもよい。Node.js と Cloudflare へのログイン
-（`npx wrangler login`）がある状態で、リポジトリのルートで実行する。
-
-```sh
-npm install
-npm test
-npx wrangler deploy
-```
-
-変数は上記と同様、Worker のダッシュボードの **Settings** >
-**Variables and Secrets** で設定する。
+`SPAM_AI_THRESHOLD` / `PHISHING_AI_THRESHOLD` を調整する。危険な添付・
+サイズ超過・解析失敗・Cloudflare スコア 4 以上のように決定的なルールで
+スパム扱いになったメールは、AI を呼んでいないため AI 確率ヘッダが付かない。
+問題なければ Worker のダッシュボードの **Settings** > **Variables and
+Secrets** で `SPAM_DESTINATION_ADDRESS` を追加すると、スパムの振り分けが
+始まる。
 
 ## 変数
 
-必須は `DESTINATION_ADDRESS` だけ。他は任意で、未設定なら既定値で動く。
-ボタン経由では `DESTINATION_ADDRESS` だけが聞かれる。変数は後から
-Worker のダッシュボードの **Settings** > **Variables and Secrets** で
-追加・変更でき、そこで設定した値は再デプロイしても消えない。
+必須は `DESTINATION_ADDRESS` だけで、デプロイ時にも聞かれる。他は任意で、
+未設定なら下の既定値で動く。閾値・サイズ・アクションの値が不正な場合も
+既定値に戻る。変数は後から Worker のダッシュボードの **Settings** >
+**Variables and Secrets** で追加・変更でき、そこで設定した値は再デプロイ
+しても消えない。
 
 | 変数 | 内容 |
 | --- | --- |
 | `DESTINATION_ADDRESS`（必須） | 通常の転送先（Email Routing の Destination addresses で検証済みのアドレス） |
 | `SPAM_DESTINATION_ADDRESS` | スパム専用転送先（検証済みアドレス）。未設定はシャドーモードで、スパム判定でも通常の転送先へ届く |
-| `SPAM_AI_THRESHOLD` | スパム判定の AI 確率の閾値。既定 `0.8` |
-| `PHISHING_AI_THRESHOLD` | フィッシング判定の AI 確率の閾値。既定 `0.65` |
+| `SPAM_AI_THRESHOLD` | スパム判定の AI 確率の閾値（0 より大きく 1 以下）。既定 `0.8` |
+| `PHISHING_AI_THRESHOLD` | フィッシング判定の AI 確率の閾値（0 より大きく 1 以下）。既定 `0.65` |
 | `MAX_PARSE_BYTES` | 本文まで解析して判定するサイズ上限。既定 `1000000`。`MAX_MESSAGE_BYTES` を超える値は `MAX_MESSAGE_BYTES` に丸められる |
 | `MAX_MESSAGE_BYTES` | 受信を許可するサイズ上限。既定 `5242880`（5MiB）。超過は 5xx で拒否。Cloudflare の受信上限 25MiB を超える値は 25MiB に丸められる |
 | `OVERSIZE_ACTION` | `MAX_PARSE_BYTES` 超〜`MAX_MESSAGE_BYTES` 以下のメールの扱い。`spam`（既定）: 解析せずスパム扱い / `reject`: 5xx で拒否 / `allow`: MIME 解析を省きヘッダのみで判定（本文・添付は見ない） |
@@ -111,10 +105,10 @@ Workers Free プランの CPU 制限（10ms/invocation）に収めやすくす�
 のは判定結果のサマリだけで、送信元・宛先・件名・本文・添付ファイル名は
 含まない。
 
-AI がエラー・未接続・無料枠切れ・タイムアウトのときは、メールを失わない
-よう未判定のまま通常の転送先へ転送する。無料枠は1日10,000 Neuronsで、
-Clef の判定ならおよそ数百通分に相当する。スパム専用アドレスへの転送が
-失敗したときも、通常の転送先へ送り直す。
+AI がエラー・未接続・無料枠切れ・タイムアウト（8秒）のときは、メールを
+失わないよう未判定のまま通常の転送先へ転送する。AI の呼び出しは
+Workers AI の利用枠を消費する（[料金](https://developers.cloudflare.com/workers-ai/platform/pricing/)）。
+スパム専用アドレスへの転送が失敗したときも、通常の転送先へ送り直す。
 
 転送時には次のヘッダが付く（AI 確率ヘッダは AI がその確率を返した場合
 だけ付き、省略・失敗時は付かない）。
@@ -134,8 +128,8 @@ Clef の判定ならおよそ数百通分に相当する。スパム専用アド
 - `admin@` / `postmaster@` / `webmaster@` のようなアドレスを拒否するので、
   それらへ送られるメールでの証明書・ドメイン所有確認は使えない。
   DNS レコードでの確認を使う。
-- 予約名の一覧は `src/index.js` の `RESERVED`。数字や区切り付きの
-  変形（`support-1@`、`info2026@` 等）も含めて拒否される。
+- 予約名の一覧は `src/index.js` の `RESERVED`。`support-1@`、`info2026@`、
+  `sys-admin@`、`a.d.m.i.n@`、`admin+tag@` のような変形も拒否される。
 - Workers AI のモデルは廃止されることがある。判定が `unchecked`
   ばかりになったら `AI_MODEL` で現行モデルに切り替える。
 
@@ -145,9 +139,10 @@ Clef の判定ならおよそ数百通分に相当する。スパム専用アド
 
 - `admin@ドメイン` → バウンスし、どちらの転送先にも届かない
 - サービス用アドレスへ通常のメール → 通常の転送先に届き、判定が `ham`
-- 同じアドレスへ露骨な営業・詐欺風メール → 判定が `spam`。
-  スパム専用アドレス設定済みならそちらへ、シャドーモード中なら
-  通常の転送先へ届く
+  （AI が使えないときは `unchecked`）
+- AI 判定を試すには、サービス用アドレスへ露骨な営業・詐欺風メールを送る
+  → 判定は `spam` になるはず。スパム専用アドレス設定済みならそちらへ、
+  シャドーモード中なら通常の転送先へ届く
 - 危険な拡張子（`.exe` や `.zip` など）の添付メール → 判定が `spam`
   （理由 `dangerous-attachment`）。`DANGEROUS_ATTACHMENT_ACTION=reject`
   ならバウンス
