@@ -10,11 +10,12 @@ to each service.
 
 1. Reserved local parts such as `admin@` and `root@` are rejected
    with an SMTP 5xx error.
-2. Mail with dangerous attachments, unparseable mail, and mail with
+2. Mail with dangerous attachments (including archives such as
+   zip), unparseable mail, and mail with
    a Cloudflare spam score of 4 or higher is treated as spam without
    asking the AI. Mail larger than the parse limit and up to the
    accept limit is treated as spam too, and mail above the accept
-   limit is rejected. (The dangerous-attachment and oversize actions
+   limit (5 MiB by default, including legitimate mail) is rejected. (The dangerous-attachment and oversize actions
    are configurable.)
 3. All remaining mail is judged by a Workers AI decision model
    (Clef by default).
@@ -53,7 +54,9 @@ the verdict headers (`X-Mailguard-AI-Spam` and
 `SPAM_AI_THRESHOLD` and `PHISHING_AI_THRESHOLD` if needed. Once you
 are satisfied, add `SPAM_DESTINATION_ADDRESS` under **Settings** >
 **Variables and Secrets** in the Worker's dashboard to start
-diverting spam.
+diverting spam. Mail treated as spam by a deterministic rule
+(dangerous attachment, oversize, parse failure, Cloudflare score)
+has no AI probabilities, because the AI was not asked.
 
 ### Deploying from the command line
 
@@ -72,7 +75,8 @@ in the Worker's dashboard as described above.
 ## Variables
 
 Only `DESTINATION_ADDRESS` is required. The rest are optional and
-fall back to the defaults below. `DESTINATION_ADDRESS` is requested
+fall back to the defaults below, as does an invalid threshold,
+size, or action value. `DESTINATION_ADDRESS` is requested
 during deployment via the button; all variables can be added or
 changed later under **Settings** > **Variables and Secrets** in the
 Worker's dashboard, and values set there survive redeploys.
@@ -81,8 +85,8 @@ Worker's dashboard, and values set there survive redeploys.
 | --- | --- |
 | `DESTINATION_ADDRESS` (required) | Normal destination (a verified Email Routing destination address) |
 | `SPAM_DESTINATION_ADDRESS` | Spam destination (a verified address). Unset means shadow mode: spam is delivered to the normal destination |
-| `SPAM_AI_THRESHOLD` | AI spam probability threshold. Default `0.8` |
-| `PHISHING_AI_THRESHOLD` | AI phishing probability threshold. Default `0.65` |
+| `SPAM_AI_THRESHOLD` | AI spam probability threshold, above 0 and at most 1. Default `0.8` |
+| `PHISHING_AI_THRESHOLD` | AI phishing probability threshold, above 0 and at most 1. Default `0.65` |
 | `MAX_PARSE_BYTES` | Size limit for full parsing and judging. Default `1000000`; capped at `MAX_MESSAGE_BYTES` |
 | `MAX_MESSAGE_BYTES` | Size limit for accepting mail. Default `5242880` (5 MiB). Larger mail is rejected with 5xx; values above Cloudflare's 25 MiB inbound limit are capped at 25 MiB |
 | `OVERSIZE_ACTION` | Handling of mail above `MAX_PARSE_BYTES` and at or below `MAX_MESSAGE_BYTES`. `spam` (default): treat as spam without parsing; `reject`: reject with 5xx; `allow`: skip MIME parsing and judge from headers only (body and attachments are not inspected) |
@@ -132,9 +136,10 @@ contain verdict summaries only, never sender, recipient, subject,
 body, or attachment names.
 
 If the AI errors, is unavailable, runs out of free quota, or times
-out, mail is forwarded to the normal destination unchecked rather
-than lost. The free quota is 10,000 Neurons per day, enough for a
-few hundred Clef judgements. If forwarding to the spam address
+out (8 seconds), mail is forwarded to the normal destination
+unchecked rather than lost. AI calls consume your Workers AI quota
+([pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/)).
+If forwarding to the spam address
 fails, the mail is re-sent to the normal destination.
 
 Forwarded mail carries these headers (each AI probability header is
@@ -160,8 +165,9 @@ absent when it was skipped or failed):
   validation sent to them will not work. Use DNS record validation
   instead.
 - The reserved-name list is `RESERVED` in `src/index.js`. Variants
-  with numbers or separators (`support-1@`, `info2026@`, ...) are
-  rejected too.
+  are rejected too: with numbers or separators (`support-1@`,
+  `info2026@`), with separators inside the name (`sys-admin@`,
+  `a.d.m.i.n@`), and with a `+tag` suffix (`admin+tag@`).
 - Workers AI models are sometimes deprecated. If verdicts turn
   into nothing but `unchecked`, switch `AI_MODEL` to a current
   model.
@@ -172,10 +178,7 @@ Send mail from an external account and check:
 
 - `admin@your-domain` → bounces, reaches neither destination
 - Normal mail to a per-service address → arrives at the normal
-  destination with verdict `ham`
-- Obvious sales or scam mail to the same address → verdict
-  `spam`. It arrives at the spam address if one is set, or at the
-  normal destination in shadow mode
+  destination with verdict `ham` (or `unchecked` if the AI is down)
 - Mail with a dangerous attachment (for example `.exe` or `.zip`)
   → verdict `spam` with reason `dangerous-attachment`, unless its
   action is changed
