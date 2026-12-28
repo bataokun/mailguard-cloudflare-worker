@@ -1,4 +1,6 @@
 # Deploy to Cloudflare のセットアップ画面で入力を求められる項目。
+# DESTINATION_ADDRESS は必須。SPAM_DESTINATION_ADDRESS は任意で、
+# 空欄の間はシャドーモード（スパム判定でも通常の転送先へ届く）。
 # どちらも Email Routing の Destination addresses で検証済みのアドレス。
 DESTINATION_ADDRESS=
 SPAM_DESTINATION_ADDRESS=

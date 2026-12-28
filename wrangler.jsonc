@@ -18,17 +18,7 @@
       "head_sampling_rate": 1
     }
   },
-  // Keep dashboard-set variables (DESTINATION_ADDRESS,
-  // SPAM_DESTINATION_ADDRESS, SPAM_AI_THRESHOLD, PHISHING_AI_THRESHOLD,
-  // MAX_PARSE_BYTES, MAX_MESSAGE_BYTES, OVERSIZE_ACTION,
-  // DANGEROUS_ATTACHMENT_ACTION, AI_MODEL) across deploys. Without
-  // this, wrangler deploy deletes variables not in this file.
+  // Variables (DESTINATION_ADDRESS etc.) are set in the dashboard
+  // (Settings > Variables and Secrets); keep them across deploys.
   "keep_vars": true
-  // No "addresses" field: the alias domain is not written in this
-  // config. Set the catch-all action to this Worker in the dashboard
-  // (Email Routing > Routing Rules > Catch-all > Send to a Worker).
-  // Destination addresses are intentionally not in this file. Set
-  // them as Worker variables in the dashboard (Workers & Pages >
-  // mailguard-cloudflare-worker > Settings > Variables and Secrets). They must
-  // be verified destination addresses in Email Routing.
 }

@@ -21,13 +21,13 @@
   "cloudflare": {
     "bindings": {
       "DESTINATION_ADDRESS": {
-        "description": "Verified Email Routing destination address for normal mail."
+        "description": "必須。通常の転送先。Email Routing の Destination addresses で検証済みのアドレス。"
       },
       "SPAM_DESTINATION_ADDRESS": {
-        "description": "Verified Email Routing destination address for mail judged spam."
+        "description": "任意。スパム専用転送先（検証済みアドレス）。空欄の間はシャドーモードになり、スパム判定でも通常の転送先へ届く。"
       },
       "AI": {
-        "description": "Workers AI binding used for spam judgement (Clef decision model)."
+        "description": "スパム判定に使う Workers AI バインディング（Clef 判定モデル）。"
       }
     }
   }
