@@ -1,0 +1,4 @@
+# Deploy to Cloudflare のセットアップ画面で入力を求められる項目。
+# どちらも Email Routing の Destination addresses で検証済みのアドレス。
+DESTINATION_ADDRESS=
+SPAM_DESTINATION_ADDRESS=
