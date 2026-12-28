@@ -39,17 +39,19 @@ Settings > Variables and Secrets で下記の変数を設定してから、
 
 ## 変数
 
-| 変数 | 必須 | 内容 |
-| --- | --- | --- |
-| `DESTINATION_ADDRESS` | 必須 | 通常の転送先（検証済みアドレス） |
-| `SPAM_DESTINATION_ADDRESS` | 任意 | スパム専用転送先（検証済みアドレス）。未設定の間はシャドーモードになり、スパム判定でも通常の転送先へ届く |
-| `SPAM_AI_THRESHOLD` | 任意 | スパム判定の AI 確率の閾値。既定 `0.8` |
-| `PHISHING_AI_THRESHOLD` | 任意 | フィッシング判定の AI 確率の閾値。既定 `0.65` |
-| `MAX_PARSE_BYTES` | 任意 | 本文まで解析して判定するサイズ上限。既定 `1000000`（1MB） |
-| `MAX_MESSAGE_BYTES` | 任意 | 受信を許可するサイズ上限。既定 `5242880`（5MiB）。超過は 5xx で拒否 |
-| `OVERSIZE_ACTION` | 任意 | 解析上限超〜許可上限のメールの扱い。`spam`（既定）/ `reject` / `allow` |
-| `DANGEROUS_ATTACHMENT_ACTION` | 任意 | 危険な添付があるメールの扱い。`spam`（既定）/ `reject` / `allow` |
-| `AI_MODEL` | 任意 | 判定モデル ID。既定 `@cf/cloudflare/clef` |
+必須は `DESTINATION_ADDRESS` だけ。他は任意で、未設定なら既定値で動く。
+
+| 変数 | 内容 |
+| --- | --- |
+| `DESTINATION_ADDRESS`（必須） | 通常の転送先（検証済みアドレス） |
+| `SPAM_DESTINATION_ADDRESS` | スパム専用転送先（検証済みアドレス）。未設定の間はシャドーモードになり、スパム判定でも通常の転送先へ届く |
+| `SPAM_AI_THRESHOLD` | スパム判定の AI 確率の閾値。既定 `0.8` |
+| `PHISHING_AI_THRESHOLD` | フィッシング判定の AI 確率の閾値。既定 `0.65` |
+| `MAX_PARSE_BYTES` | 本文まで解析して判定するサイズ上限。既定 `1000000`（1MB） |
+| `MAX_MESSAGE_BYTES` | 受信を許可するサイズ上限。既定 `5242880`（5MiB）。超過は 5xx で拒否 |
+| `OVERSIZE_ACTION` | 解析上限超〜許可上限のメールの扱い。`spam`（既定）/ `reject` / `allow` |
+| `DANGEROUS_ATTACHMENT_ACTION` | 危険な添付があるメールの扱い。`spam`（既定）/ `reject` / `allow` |
+| `AI_MODEL` | 判定モデル ID。既定 `@cf/cloudflare/clef` |
 
 対象ドメインも転送先アドレスも、設定ファイルには書かない。
 変数はダッシュボードで設定し、`keep_vars: true` により再デプロイ
