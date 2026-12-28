@@ -15,8 +15,12 @@ import worker, {
 // The worker emits one structured log line per classified mail; keep
 // test output clean and let the log test inspect the captured lines.
 const logLines = [];
+const errorLines = [];
 console.log = (...args) => {
   logLines.push(args.map(String).join(" "));
+};
+console.error = (...args) => {
+  errorLines.push(args.map(String).join(" "));
 };
 
 test("reserved local parts are rejected, including variants", () => {
@@ -256,6 +260,7 @@ test("Cloudflare spam score 4+ diverts without calling the AI", async () => {
 });
 
 test("spam destination failure falls back to the normal destination", async () => {
+  errorLines.length = 0;
   const message = fakeMessage("shop-x7k2@example.com");
   const originalForward = message.forward.bind(message);
   message.forward = async (destination, headers) => {
@@ -267,6 +272,14 @@ test("spam destination failure falls back to the normal destination", async () =
   await worker.email(message, { ...ENV, AI: fakeAi(0.95, 0.1) });
   assert.equal(message.forwards.length, 1);
   assert.equal(message.forwards[0].destination, "me@example.net");
+  assert.equal(errorLines.length, 1);
+  const logged = JSON.parse(errorLines[0]);
+  assert.equal(logged.event, "forward-failed");
+  assert.equal(logged.stage, "primary");
+  assert.equal(logged.route, "spam");
+  assert.equal(logged.message, "destination not verified");
+  assert.equal(errorLines[0].includes("spam-box@example.net"), false);
+  assert.equal(errorLines[0].includes("me@example.net"), false);
 });
 
 test("missing destination throws instead of rejecting permanently", async () => {
@@ -1076,9 +1089,12 @@ test("reserved rejection is logged in the minimal format", async () => {
 });
 
 test("forward failures throw a static message without destination details", async () => {
+  errorLines.length = 0;
   const message = fakeMessage("shop-x7k2@example.com");
   message.forward = async () => {
-    throw new Error("smtp connect to secret-destination@example.net failed");
+    throw new Error(
+      "smtp connect to secret-destination@example.net for shop-x7k2@example.com failed",
+    );
   };
   let caught = null;
   try {
@@ -1087,6 +1103,23 @@ test("forward failures throw a static message without destination details", asyn
     caught = error;
   }
   assert.equal(caught?.message, "Email forwarding failed");
+  assert.equal(errorLines.length, 1);
+  const logged = JSON.parse(errorLines[0]);
+  assert.equal(logged.event, "forward-failed");
+  assert.equal(logged.stage, "primary");
+  assert.equal(logged.route, "normal");
+  assert.equal(
+    logged.message,
+    "smtp connect to [redacted] for [redacted] failed",
+  );
+  for (const value of [
+    "secret-destination@example.net",
+    "shop-x7k2@example.com",
+    "me@example.net",
+    "spam-box@example.net",
+  ]) {
+    assert.equal(errorLines[0].includes(value), false, value);
+  }
 });
 
 test("X-Original-Recipient strips control characters", async () => {

@@ -784,6 +784,48 @@ function logSummary({ verdict, reasons, ai, aiSpam, aiPhishing, cfScore }) {
   );
 }
 
+// Forwarding failures need to be debuggable without putting addresses
+// in logs: platform errors can embed the destination or recipient.
+// Log only the stage, error name and code, and a truncated message
+// with every known address and any address-shaped token redacted.
+function logForwardFailure(stage, spam, error, sensitive) {
+  let message =
+    typeof error === "string"
+      ? error
+      : typeof error?.message === "string"
+        ? error.message
+        : "";
+  message = message.slice(0, 200);
+  const addresses = [
+    ...new Set(
+      sensitive.filter((value) => typeof value === "string" && value !== ""),
+    ),
+  ].sort((a, b) => b.length - a.length);
+  for (const address of addresses) {
+    message = message.split(address).join("[redacted]");
+  }
+  message = message.replace(/[^\s<>()"',;:]+@[^\s<>()"',;:]+/g, "[redacted]");
+  const name =
+    typeof error?.name === "string" && error.name
+      ? error.name.slice(0, 64)
+      : "Error";
+  const codeValue = error?.code;
+  const code =
+    typeof codeValue === "string" || typeof codeValue === "number"
+      ? String(codeValue).slice(0, 64)
+      : null;
+  console.error(
+    JSON.stringify({
+      event: "forward-failed",
+      stage,
+      route: spam ? "spam" : "normal",
+      name,
+      code,
+      message,
+    }),
+  );
+}
+
 export default {
   async email(message, env) {
     if (isReservedRecipient(message.to)) {
@@ -868,9 +910,17 @@ export default {
     }
 
     const target = divert ? spamDestination : destination;
+    const sensitive = [
+      target,
+      destination,
+      spamDestination,
+      String(message.to ?? ""),
+      String(message.from ?? ""),
+    ];
     try {
       await message.forward(target, headers);
-    } catch {
+    } catch (error) {
+      logForwardFailure("primary", divert, error, sensitive);
       // Static message only: platform errors may embed the destination
       // address, which the alias system exists to keep out of logs.
       if (target === destination) throw new Error("Email forwarding failed");
@@ -878,7 +928,8 @@ export default {
       // to the normal destination instead of bouncing the mail.
       try {
         await message.forward(destination, headers);
-      } catch {
+      } catch (error2) {
+        logForwardFailure("fallback", false, error2, sensitive);
         throw new Error("Email forwarding failed");
       }
     }

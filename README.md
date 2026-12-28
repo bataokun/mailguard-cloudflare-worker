@@ -119,8 +119,9 @@ Size handling switches by band. Only mail at or below
 the Workers Free plan CPU limit (10 ms per invocation), and the
 parser has its own limits as well. Workers Logs is enabled, so you
 can watch CPU usage and tune `MAX_PARSE_BYTES` from real data. Logs
-contain verdict summaries only, never sender, recipient, subject,
-body, or attachment names.
+contain verdict summaries and forwarding-error details with addresses
+redacted; they never contain sender, recipient, subject, body, or
+attachment names.
 
 If the AI errors, is unavailable, runs out of free quota, or times
 out (after 8 seconds), mail is forwarded to the normal destination
